@@ -2,7 +2,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { onMount, getContext, tick } from 'svelte';
-	import { models, tools, functions, user } from '$lib/stores';
+	import { models, tools, functions, user, config } from '$lib/stores';
 	import { WEBUI_BASE_URL } from '$lib/constants';
 
 	import { getTools } from '$lib/apis/tools';
@@ -19,6 +19,7 @@
 	import AccessControl from '../common/AccessControl.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
+	import PencilSolid from '$lib/components/icons/PencilSolid.svelte';
 	import DefaultFiltersSelector from './DefaultFiltersSelector.svelte';
 	import DefaultFeatures from './DefaultFeatures.svelte';
 	import PromptSuggestions from './PromptSuggestions.svelte';
@@ -54,11 +55,27 @@
 	let id = '';
 	let name = '';
 
+	// Translation support
+	let showTitleModal = false;
+	let titleTranslations = {};
+	let showPromptModal = false;
+	let currentPromptIdx = -1;
+	let currentPromptTranslations = {};
+
+	$: langCode = $i18n.language?.split('-')[0] || 'de';
+	$: LANGS = Array.isArray($config.features.translation_languages)
+		? [...new Set([...$config.features.translation_languages, langCode])]
+		: [langCode, 'de'];
+
+	// Keep name synchronized with the current language translation
+	$: name = titleTranslations[langCode] || '';
+
 	let enableDescription = true;
 
 	$: if (!edit) {
-		if (name) {
-			id = name
+		const currentName = titleTranslations[langCode] || '';
+		if (currentName) {
+			id = currentName
 				.replace(/\s+/g, '-')
 				.replace(/[^a-zA-Z0-9-]/g, '')
 				.toLowerCase();
@@ -119,11 +136,67 @@
 		}
 	};
 
+	// Translation helper functions
+	function createEmptyTranslations() {
+		const translations = {};
+		LANGS.forEach(lang => {
+			translations[lang] = '';
+		});
+		return translations;
+	}
+
+	function parseContentToObj(content) {
+		let parsed = {};
+		try {
+			parsed = typeof content === 'string' ? JSON.parse(content) : { ...content };
+		} catch {
+			parsed = { [LANGS[0] || 'de']: content || '' };
+		}
+
+		// ensure all languages from config exist
+		for (const lang of LANGS) {
+			if (parsed[lang] == null) parsed[lang] = '';
+		}
+		return parsed;
+	}
+
+	function initializeTitleTranslations(existingName) {
+		if (existingName) {
+			titleTranslations = parseContentToObj(existingName);
+		} else {
+			titleTranslations = createEmptyTranslations();
+		}
+	}
+
+	function getPromptTranslation(promptContent) {
+		const parsed = parseContentToObj(promptContent);
+		return parsed[langCode] || parsed[LANGS[0]] || '';
+	}
+
+	function openPromptTranslationModal(idx) {
+		currentPromptIdx = idx;
+		const promptContent = info.meta.suggestion_prompts[idx].content;
+		currentPromptTranslations = parseContentToObj(promptContent);
+		showPromptModal = true;
+	}
+
+	function savePromptTranslation() {
+		if (currentPromptIdx >= 0 && info.meta.suggestion_prompts[currentPromptIdx]) {
+			info.meta.suggestion_prompts[currentPromptIdx].content = JSON.stringify(currentPromptTranslations);
+			info.meta.suggestion_prompts = info.meta.suggestion_prompts;
+		}
+		showPromptModal = false;
+		currentPromptIdx = -1;
+	}
+
+	// Update name to store the full translation object
+	$: info.name = JSON.stringify(titleTranslations);
+
 	const submitHandler = async () => {
 		loading = true;
 
 		info.id = id;
-		info.name = name;
+		// info.name is set by reactive statement from titleTranslations
 
 		if (id === '') {
 			toast.error($i18n.t('Model ID is required.'));
@@ -132,7 +205,7 @@
 			return;
 		}
 
-		if (name === '') {
+		if (!titleTranslations[langCode] || titleTranslations[langCode].trim() === '') {
 			toast.error($i18n.t('Model Name is required.'));
 			loading = false;
 
@@ -230,7 +303,8 @@
 		}
 
 		if (model) {
-			name = model.name;
+			// Initialize translations from model name
+			initializeTitleTranslations(model.name);
 			await tick();
 
 			id = model.id;
@@ -311,6 +385,9 @@
 			};
 
 			console.log(model);
+		} else {
+			// Initialize empty translations for new model
+			titleTranslations = createEmptyTranslations();
 		}
 
 		loaded = true;
@@ -318,6 +395,78 @@
 </script>
 
 {#if loaded}
+	<!-- Translation Modal -->
+	{#if showTitleModal}
+		<div class="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
+			<div class="bg-white dark:bg-gray-800 p-4 rounded-md shadow-md w-[90%] max-w-md">
+				<div class="flex justify-between dark:text-gray-300 pt-4 pb-1">
+					<h2 class="text-sm font-bold mb-2">{$i18n.t('Edit Title Translations')}</h2>
+					<button class="text-xs px-2 py-1" on:click={() => (showTitleModal = false)}>
+						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-4 h-4">
+							<path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
+						</svg>
+					</button>
+				</div>
+
+				{#each LANGS as lang}
+					<div class="mb-2">
+						<label class="text-xs font-semibold block mb-1">{lang.toUpperCase()}</label>
+						<input
+							class="w-full text-sm p-1 border border-gray-300 dark:border-gray-700 rounded"
+							bind:value={titleTranslations[lang]}
+							placeholder={`Enter ${lang.toUpperCase()} title`}
+						/>
+					</div>
+				{/each}
+
+				<div class="flex justify-end space-x-2 mt-3">
+					<button
+						class="px-3.5 py-1.5 text-sm font-medium bg-black hover:bg-gray-900 text-white dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full"
+						on:click={() => (showTitleModal = false)}
+					>
+						Save
+					</button>
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	<!-- Prompt Translation Modal -->
+	{#if showPromptModal}
+		<div class="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
+			<div class="bg-white dark:bg-gray-800 p-4 rounded-md shadow-md w-[90%] max-w-md">
+				<div class="flex justify-between dark:text-gray-300 pt-4 pb-1">
+					<h2 class="text-sm font-bold mb-2">{$i18n.t('Edit Prompt Translations')}</h2>
+					<button class="text-xs px-2 py-1" on:click={() => (showPromptModal = false)}>
+						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-4 h-4">
+							<path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
+						</svg>
+					</button>
+				</div>
+
+				{#each LANGS as lang}
+					<div class="mb-2">
+						<label class="text-xs font-semibold block mb-1">{lang.toUpperCase()}</label>
+						<input
+							class="w-full text-sm p-1 border border-gray-300 dark:border-gray-700 rounded"
+							bind:value={currentPromptTranslations[lang]}
+							placeholder={`Enter ${lang.toUpperCase()} prompt`}
+						/>
+					</div>
+				{/each}
+
+				<div class="flex justify-end space-x-2 mt-3">
+					<button
+						class="px-3.5 py-1.5 text-sm font-medium bg-black hover:bg-gray-900 text-white dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full"
+						on:click={savePromptTranslation}
+					>
+						Save
+					</button>
+				</div>
+			</div>
+		</div>
+	{/if}
+
 	<AccessControlModal
 		bind:show={showAccessControlModal}
 		bind:accessControl
@@ -443,13 +592,13 @@
 								<img
 									src={info.meta.profile_image_url}
 									alt="model profile"
-									class="rounded-xl sm:size-60 size-max object-cover shrink-0"
+									class="rounded-xl size-72 md:size-60 object-cover shrink-0"
 								/>
 							{:else}
 								<img
 									src="{WEBUI_BASE_URL}/static/favicon.png"
 									alt="model profile"
-									class=" rounded-xl sm:size-60 size-max object-cover shrink-0"
+									class=" rounded-xl size-72 md:size-60 object-cover shrink-0"
 								/>
 							{/if}
 
@@ -494,137 +643,132 @@
 				</div>
 
 				<div class="w-full">
-					<div class="flex flex-col">
-						<div class="flex justify-between items-start my-2">
-							<div class=" flex flex-col w-full">
-								<div class="flex-1 w-full">
-									<input
-										class="text-4xl font-medium w-full bg-transparent outline-hidden"
-										placeholder={$i18n.t('Model Name')}
-										bind:value={name}
-										required
-									/>
-								</div>
-
-								<div class="flex-1 w-full">
-									<div>
-										<input
-											class="text-xs w-full bg-transparent outline-hidden"
-											placeholder={$i18n.t('Model ID')}
-											bind:value={id}
-											disabled={edit}
-											required
-										/>
-									</div>
-								</div>
-							</div>
-
-							<div class="shrink-0">
-								<button
-									class="bg-gray-50 shrink-0 hover:bg-gray-100 text-black dark:bg-gray-850 dark:hover:bg-gray-800 dark:text-white transition px-2 py-1 rounded-full flex gap-1 items-center"
-									type="button"
-									on:click={() => {
-										showAccessControlModal = true;
-									}}
-								>
-									<LockClosed strokeWidth="2.5" className="size-3.5 shrink-0" />
-
-									<div class="text-sm font-medium shrink-0">
-										{$i18n.t('Access')}
-									</div>
-								</button>
-							</div>
-						</div>
-
-						{#if preset}
-							<div class="mb-1">
-								<div class=" text-xs font-medium mb-1 text-gray-500">
-									{$i18n.t('Base Model (From)')}
-								</div>
-
-								<div>
-									<select
-										class="dark:bg-gray-900 text-sm w-full bg-transparent outline-hidden"
-										placeholder={$i18n.t('Select a base model (e.g. llama3, gpt-4o)')}
-										bind:value={info.base_model_id}
-										on:change={(e) => {
-											addUsage(e.target.value);
-										}}
-										required
-									>
-										<option value={null} class=" text-gray-900"
-											>{$i18n.t('Select a base model')}</option
-										>
-										{#each $models.filter((m) => (model ? m.id !== model.id : true) && !m?.preset && m?.owned_by !== 'arena' && !(m?.direct ?? false)) as model}
-											<option value={model.id} class=" text-gray-900">{model.name}</option>
-										{/each}
-									</select>
-								</div>
-							</div>
-						{/if}
-
-						<div class="mb-1">
-							<div class="mb-1 flex w-full justify-between items-center">
-								<div class=" self-center text-xs font-medium text-gray-500">
-									{$i18n.t('Description')}
-								</div>
-
-								<button
-									class="p-1 text-xs flex rounded-sm transition"
-									type="button"
-									aria-pressed={enableDescription ? 'true' : 'false'}
-									aria-label={enableDescription
-										? $i18n.t('Custom description enabled')
-										: $i18n.t('Default description enabled')}
-									on:click={() => {
-										enableDescription = !enableDescription;
-									}}
-								>
-									{#if !enableDescription}
-										<span class="ml-2 self-center">{$i18n.t('Default')}</span>
-									{:else}
-										<span class="ml-2 self-center">{$i18n.t('Custom')}</span>
-									{/if}
-								</button>
-							</div>
-
-							{#if enableDescription}
-								<Textarea
-									className=" text-sm w-full bg-transparent outline-hidden resize-none overflow-y-hidden "
-									placeholder={$i18n.t('Add a short description about what this model does')}
-									bind:value={info.meta.description}
+					<div class="mt-2 my-2 flex flex-col">
+						<div class="flex-1">
+							<div class="flex items-center">
+								<input
+									class="text-3xl font-medium w-full bg-transparent outline-hidden"
+									placeholder={$i18n.t('Model Name')}
+									bind:value={titleTranslations[langCode]}
+									required
 								/>
-							{/if}
+
+								{#if titleTranslations[langCode]}
+									<button class="ml-2" type="button" on:click={() => (showTitleModal = true)}>
+										<div class="self-center mr-2">
+											<PencilSolid />
+										</div>
+									</button>
+								{/if}
+							</div>
 						</div>
 
-						<div class="w-full mb-1 max-w-full">
-							<div class="">
-								<Tags
-									tags={info?.meta?.tags ?? []}
-									on:delete={(e) => {
-										const tagName = e.detail;
-										info.meta.tags = info.meta.tags.filter((tag) => tag.name !== tagName);
-									}}
-									on:add={(e) => {
-										const tagName = e.detail;
-										if (!(info?.meta?.tags ?? null)) {
-											info.meta.tags = [{ name: tagName }];
-										} else {
-											info.meta.tags = [...info.meta.tags, { name: tagName }];
-										}
-									}}
+						<div class="flex-1">
+							<div>
+								<input
+									class="text-xs w-full bg-transparent text-gray-500 outline-hidden"
+									placeholder={$i18n.t('Model ID')}
+									bind:value={id}
+									disabled={edit}
+									required
 								/>
 							</div>
 						</div>
 					</div>
 
-					<hr class=" border-gray-100/30 dark:border-gray-850/30 my-2" />
+					{#if preset}
+						<div class="my-1">
+							<div class=" text-sm font-medium mb-1">{$i18n.t('Base Model (From)')}</div>
+
+							<div>
+								<select
+									class="text-sm w-full bg-transparent outline-hidden"
+									placeholder={$i18n.t('Select a base model (e.g. llama3, gpt-4o)')}
+									bind:value={info.base_model_id}
+									on:change={(e) => {
+										addUsage(e.target.value);
+									}}
+									required
+								>
+									<option value={null} class=" text-gray-900"
+										>{$i18n.t('Select a base model')}</option
+									>
+									{#each $models.filter((m) => (model ? m.id !== model.id : true) && !m?.preset && m?.owned_by !== 'arena' && !(m?.direct ?? false)) as model}
+										<option value={model.id} class=" text-gray-900">{model.name}</option>
+									{/each}
+								</select>
+							</div>
+						</div>
+					{/if}
+
+					<div class="my-1">
+						<div class="mb-1 flex w-full justify-between items-center">
+							<div class=" self-center text-sm font-medium">{$i18n.t('Description')}</div>
+
+							<button
+								class="p-1 text-xs flex rounded-sm transition"
+								type="button"
+								aria-pressed={enableDescription ? 'true' : 'false'}
+								aria-label={enableDescription
+									? $i18n.t('Custom description enabled')
+									: $i18n.t('Default description enabled')}
+								on:click={() => {
+									enableDescription = !enableDescription;
+								}}
+							>
+								{#if !enableDescription}
+									<span class="ml-2 self-center">{$i18n.t('Default')}</span>
+								{:else}
+									<span class="ml-2 self-center">{$i18n.t('Custom')}</span>
+								{/if}
+							</button>
+						</div>
+
+						{#if enableDescription}
+							<Textarea
+								className=" text-sm w-full bg-transparent outline-hidden resize-none overflow-y-hidden "
+								placeholder={$i18n.t('Add a short description about what this model does')}
+								bind:value={info.meta.description}
+							/>
+						{/if}
+					</div>
+
+					<div class=" mt-2 my-1">
+						<div class="">
+							<Tags
+								tags={info?.meta?.tags ?? []}
+								on:delete={(e) => {
+									const tagName = e.detail;
+									info.meta.tags = info.meta.tags.filter((tag) => tag.name !== tagName);
+								}}
+								on:add={(e) => {
+									const tagName = e.detail;
+									if (!(info?.meta?.tags ?? null)) {
+										info.meta.tags = [{ name: tagName }];
+									} else {
+										info.meta.tags = [...info.meta.tags, { name: tagName }];
+									}
+								}}
+							/>
+						</div>
+					</div>
+
+					<div class="my-2">
+						<div class="px-4 py-3 bg-gray-50 dark:bg-gray-950 rounded-3xl">
+							<AccessControl
+								bind:accessControl
+								accessRoles={['read', 'write']}
+								share={$user?.permissions?.sharing?.models || $user?.role === 'admin'}
+								sharePublic={$user?.permissions?.sharing?.public_models || $user?.role === 'admin'}
+							/>
+						</div>
+					</div>
+
+					<hr class=" border-gray-100 dark:border-gray-850 my-1.5" />
 
 					<div class="my-2">
 						<div class="flex w-full justify-between">
-							<div class=" self-center text-xs font-medium text-gray-500">
-								{$i18n.t('Model Params')}
-							</div>
+							<div class=" self-center text-sm font-medium">{$i18n.t('Model Params')}</div>
 						</div>
 
 						<div class="mt-2">
@@ -670,12 +814,12 @@
 						</div>
 					</div>
 
-					<hr class=" border-gray-100/30 dark:border-gray-850/30 my-2" />
+					<hr class=" border-gray-100 dark:border-gray-850 my-2" />
 
 					<div class="my-2">
 						<div class="flex w-full justify-between items-center">
 							<div class="flex w-full justify-between items-center">
-								<div class=" self-center text-xs font-medium text-gray-500">
+								<div class=" self-center text-sm font-medium">
 									{$i18n.t('Prompts')}
 								</div>
 
@@ -684,7 +828,7 @@
 									type="button"
 									on:click={() => {
 										if ((info?.meta?.suggestion_prompts ?? null) === null) {
-											info.meta.suggestion_prompts = [{ content: '', title: ['', ''] }];
+											info.meta.suggestion_prompts = [{ content: JSON.stringify(createEmptyTranslations()), title: ['', ''] }];
 										} else {
 											info.meta.suggestion_prompts = null;
 										}
@@ -697,66 +841,125 @@
 									{/if}
 								</button>
 							</div>
+
+							{#if (info?.meta?.suggestion_prompts ?? null) !== null}
+								<button
+									class="p-1 px-2 text-xs flex rounded-sm transition"
+									type="button"
+									aria-label={$i18n.t('Add prompt suggestion')}
+									on:click={() => {
+										if (
+											info.meta.suggestion_prompts.length === 0 ||
+											getPromptTranslation(info.meta.suggestion_prompts.at(-1).content) !== ''
+										) {
+											info.meta.suggestion_prompts = [
+												...info.meta.suggestion_prompts,
+												{ content: JSON.stringify(createEmptyTranslations()), title: ['', ''] }
+											];
+										}
+									}}
+								>
+									<svg
+										xmlns="http://www.w3.org/2000/svg"
+										viewBox="0 0 20 20"
+										fill="currentColor"
+										class="w-4 h-4"
+									>
+										<path
+											d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z"
+										/>
+									</svg>
+								</button>
+							{/if}
 						</div>
 
 						{#if info?.meta?.suggestion_prompts}
-							<PromptSuggestions bind:promptSuggestions={info.meta.suggestion_prompts} />
+							<div class="flex flex-col space-y-1 mt-1 mb-3">
+								{#if info.meta.suggestion_prompts.length > 0}
+									{#each info.meta.suggestion_prompts as prompt, promptIdx}
+										<div class=" flex rounded-lg items-center">
+											<input
+												class=" text-sm w-full bg-transparent outline-hidden border-r border-gray-100 dark:border-gray-850"
+												placeholder={$i18n.t('Write a prompt suggestion (e.g. Who are you?)')}
+												value={getPromptTranslation(prompt.content)}
+												on:input={(e) => {
+													const translations = parseContentToObj(prompt.content);
+													translations[langCode] = e.target.value;
+													prompt.content = JSON.stringify(translations);
+													info.meta.suggestion_prompts = info.meta.suggestion_prompts;
+												}}
+											/>
+
+											{#if getPromptTranslation(prompt.content)}
+												<button
+													class="px-2"
+													type="button"
+													on:click={() => openPromptTranslationModal(promptIdx)}
+												>
+													<PencilSolid />
+												</button>
+											{/if}
+
+											<button
+												class="px-2"
+												type="button"
+												on:click={() => {
+													info.meta.suggestion_prompts.splice(promptIdx, 1);
+													info.meta.suggestion_prompts = info.meta.suggestion_prompts;
+												}}
+											>
+												<XMark className={'size-4'} />
+											</button>
+										</div>
+									{/each}
+								{:else}
+									<div class="text-xs text-center">{$i18n.t('No suggestion prompts')}</div>
+								{/if}
+							</div>
 						{/if}
 					</div>
 
-					<hr class=" border-gray-100/30 dark:border-gray-850/30 my-2" />
+					<hr class=" border-gray-100 dark:border-gray-850 my-1.5" />
 
 					<div class="my-2">
 						<Knowledge bind:selectedItems={knowledge} />
 					</div>
 
-					<hr class=" border-gray-100/30 dark:border-gray-850/30 my-2" />
-
 					<div class="my-2">
 						<ToolsSelector bind:selectedToolIds={toolIds} tools={$tools} />
 					</div>
 
-					{#if $functions.filter((func) => func.type === 'filter').length > 0 || $functions.filter((func) => func.type === 'action').length > 0}
-						<hr class=" border-gray-100/30 dark:border-gray-850/30 my-2" />
+					<div class="my-2">
+						<FiltersSelector
+							bind:selectedFilterIds={filterIds}
+							filters={$functions.filter((func) => func.type === 'filter')}
+						/>
+					</div>
 
-						{#if $functions.filter((func) => func.type === 'filter').length > 0}
+					{#if filterIds.length > 0}
+						{@const toggleableFilters = $functions.filter(
+							(func) =>
+								func.type === 'filter' &&
+								(filterIds.includes(func.id) || func?.is_global) &&
+								func?.meta?.toggle
+						)}
+
+						{#if toggleableFilters.length > 0}
 							<div class="my-2">
-								<FiltersSelector
-									bind:selectedFilterIds={filterIds}
-									filters={$functions.filter((func) => func.type === 'filter')}
-								/>
-							</div>
-
-							{#if filterIds.length > 0}
-								{@const toggleableFilters = $functions.filter(
-									(func) =>
-										func.type === 'filter' &&
-										(filterIds.includes(func.id) || func?.is_global) &&
-										func?.meta?.toggle
-								)}
-
-								{#if toggleableFilters.length > 0}
-									<div class="my-2">
-										<DefaultFiltersSelector
-											bind:selectedFilterIds={defaultFilterIds}
-											filters={toggleableFilters}
-										/>
-									</div>
-								{/if}
-							{/if}
-						{/if}
-
-						{#if $functions.filter((func) => func.type === 'action').length > 0}
-							<div class="my-2">
-								<ActionsSelector
-									bind:selectedActionIds={actionIds}
-									actions={$functions.filter((func) => func.type === 'action')}
+								<DefaultFiltersSelector
+									bind:selectedFilterIds={defaultFilterIds}
+									filters={toggleableFilters}
 								/>
 							</div>
 						{/if}
 					{/if}
 
-					<hr class=" border-gray-100/30 dark:border-gray-850/30 my-2" />
+					<div class="my-2">
+						<ActionsSelector
+							bind:selectedActionIds={actionIds}
+							actions={$functions.filter((func) => func.type === 'action')}
+						/>
+					</div>
 
 					<div class="my-2">
 						<Capabilities bind:capabilities />
@@ -777,33 +980,7 @@
 						{/if}
 					{/if}
 
-					<hr class=" border-gray-100/30 dark:border-gray-850/30 my-2" />
-
-					<div class="my-2 flex justify-end">
-						<button
-							class=" text-sm px-3 py-2 transition rounded-lg {loading
-								? ' cursor-not-allowed bg-black hover:bg-gray-900 text-white dark:bg-white dark:hover:bg-gray-100 dark:text-black'
-								: 'bg-black hover:bg-gray-900 text-white dark:bg-white dark:hover:bg-gray-100 dark:text-black'} flex w-full justify-center"
-							type="submit"
-							disabled={loading}
-						>
-							<div class=" self-center font-medium">
-								{#if edit}
-									{$i18n.t('Save & Update')}
-								{:else}
-									{$i18n.t('Save & Create')}
-								{/if}
-							</div>
-
-							{#if loading}
-								<div class="ml-1.5 self-center">
-									<Spinner />
-								</div>
-							{/if}
-						</button>
-					</div>
-
-					<div class="my-2 text-gray-300 dark:text-gray-700 pb-20">
+					<div class="my-2 text-gray-300 dark:text-gray-700">
 						<div class="flex w-full justify-between mb-2">
 							<div class=" self-center text-sm font-medium">{$i18n.t('JSON Preview')}</div>
 
@@ -833,6 +1010,30 @@
 								/>
 							</div>
 						{/if}
+					</div>
+
+					<div class="my-2 flex justify-end pb-20">
+						<button
+							class=" text-sm px-3 py-2 transition rounded-lg {loading
+								? ' cursor-not-allowed bg-black hover:bg-gray-900 text-white dark:bg-white dark:hover:bg-gray-100 dark:text-black'
+								: 'bg-black hover:bg-gray-900 text-white dark:bg-white dark:hover:bg-gray-100 dark:text-black'} flex w-full justify-center"
+							type="submit"
+							disabled={loading}
+						>
+							<div class=" self-center font-medium">
+								{#if edit}
+									{$i18n.t('Save & Update')}
+								{:else}
+									{$i18n.t('Save & Create')}
+								{/if}
+							</div>
+
+							{#if loading}
+								<div class="ml-1.5 self-center">
+									<Spinner />
+								</div>
+							{/if}
+						</button>
 					</div>
 				</div>
 			</form>
