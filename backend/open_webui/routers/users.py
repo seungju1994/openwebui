@@ -8,9 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import Response, StreamingResponse, FileResponse
 from pydantic import BaseModel, ConfigDict
 
+from sqlalchemy import func, cast, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm.attributes import flag_modified
 
 from open_webui.models.auths import Auths
 from open_webui.models.oauth_sessions import OAuthSessions
+from open_webui.internal.db import get_db
+from open_webui.models.users import User
 
 from open_webui.models.groups import Groups
 from open_webui.models.chats import Chats
@@ -217,11 +222,16 @@ class FeaturesPermissions(BaseModel):
     code_interpreter: bool = True
 
 
+class UIPermissions(BaseModel):
+    interface_settings: bool = True
+
+
 class UserPermissions(BaseModel):
     workspace: WorkspacePermissions
     sharing: SharingPermissions
     chat: ChatPermissions
     features: FeaturesPermissions
+    ui: UIPermissions
 
 
 @router.get("/default/permissions", response_model=UserPermissions)
@@ -238,6 +248,9 @@ async def get_default_user_permissions(request: Request, user=Depends(get_admin_
         ),
         "features": FeaturesPermissions(
             **request.app.state.config.USER_PERMISSIONS.get("features", {})
+        ),
+        "ui": UIPermissions(
+            **request.app.state.config.USER_PERMISSIONS.get("ui", {})
         ),
     }
 
@@ -620,3 +633,85 @@ async def delete_user_by_id(user_id: str, user=Depends(get_admin_user)):
 @router.get("/{user_id}/groups")
 async def get_user_groups_by_id(user_id: str, user=Depends(get_admin_user)):
     return Groups.get_groups_by_member_id(user_id)
+
+
+############################
+# ResetAllUsersInterfaceSettings
+############################
+
+
+@router.post("/reset-interface-settings", response_model=dict)
+async def reset_all_users_interface_settings(user=Depends(get_admin_user)):
+    """
+    Reset all users' interface settings to admin-configured defaults.
+    This is an irreversible operation that clears all custom user interface settings.
+    Admin only.
+    """
+    with get_db() as db:
+        try:
+            dialect = db.bind.dialect.name
+
+            if dialect == "postgresql":
+                from sqlalchemy.dialects.postgresql import JSONB
+                reset_count = (
+                    db.query(User)
+                    .filter(
+                        User.settings.isnot(None),
+                        User.settings.has_key("ui")
+                    )
+                    .update(
+                        {
+                            User.settings: func.jsonb_set(
+                                cast(User.settings, JSONB),
+                                "{ui}",
+                                cast("{}", JSONB)
+                            )
+                        },
+                        synchronize_session=False
+                    )
+                )
+            else:
+                # SQLite/MySQL: batch update with server-side pagination
+                BATCH_SIZE = 500
+                reset_count = 0
+                offset = 0
+            
+                while True:
+                    users_batch = (
+                        db.query(User)
+                        .filter(User.settings.isnot(None))
+                        .order_by(User.id)  # Deterministic ordering required for OFFSET pagination
+                        .limit(BATCH_SIZE)
+                        .offset(offset)
+                        .all()
+                    )
+                
+                    if not users_batch:
+                        break
+                
+                    for u in users_batch:
+                        if u.settings and "ui" in u.settings:
+                            u.settings = {**u.settings, "ui": {}}
+                            flag_modified(u, "settings")
+                            reset_count += 1
+                
+                    db.flush()
+                    offset += BATCH_SIZE
+
+            db.commit()
+
+            log.info(f"Reset interface settings for {reset_count} users by admin {user.id}")
+
+            return {
+                "success": True,
+                "users_reset": reset_count,
+                "message": f"Successfully reset interface settings for {reset_count} users"
+            }
+
+        except SQLAlchemyError as e:
+            db.rollback()
+            log.exception(f"Database error resetting interface settings: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Database error while resetting interface settings"
+            )

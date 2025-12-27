@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { config, models, settings, user } from '$lib/stores';
-	import { createEventDispatcher, onMount, onDestroy, getContext } from 'svelte';
+	import { createEventDispatcher, onMount, getContext } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import { updateUserInfo } from '$lib/apis/users';
@@ -18,10 +18,12 @@
 	const i18n = getContext('i18n');
 
 	export let saveSettings: Function;
+	export let initialSettings: any = null;
 
 	let backgroundImageUrl = null;
 	let inputFiles = null;
 	let filesInputElement;
+	let textScale = null;
 
 	// Addons
 	let titleAutoGenerate = true;
@@ -61,7 +63,7 @@
 
 	let landingPageMode = '';
 	let chatBubble = true;
-	let chatDirection: 'LTR' | 'RTL' | 'auto' = 'auto';
+	let chatDirection: 'ltr' | 'rtl' | 'auto' = 'auto';
 	let ctrlEnterToSend = false;
 	let copyFormatted = false;
 
@@ -100,7 +102,6 @@
 	let showManageFloatingActionButtonsModal = false;
 	let showManageImageCompressionModal = false;
 
-	let textScale = null;
 
 	const toggleLandingPageMode = async () => {
 		landingPageMode = landingPageMode === '' ? 'chat' : '';
@@ -158,10 +159,10 @@
 
 	const toggleChangeChatDirection = async () => {
 		if (chatDirection === 'auto') {
-			chatDirection = 'LTR';
-		} else if (chatDirection === 'LTR') {
-			chatDirection = 'RTL';
-		} else if (chatDirection === 'RTL') {
+			chatDirection = 'ltr';
+		} else if (chatDirection === 'ltr') {
+			chatDirection = 'rtl';
+		} else if (chatDirection === 'rtl') {
 			chatDirection = 'auto';
 		}
 		saveSettings({ chatDirection });
@@ -186,7 +187,11 @@
 
 	const setTextScaleHandler = (scale) => {
 		textScale = scale;
-		setTextScale(textScale);
+
+		const isAdminMode = initialSettings !== null;
+		if (!isAdminMode) {
+			setTextScale(textScale);
+		}
 
 		if (textScale === 1) {
 			textScale = null;
@@ -194,81 +199,132 @@
 		saveSettings({ textScale });
 	};
 
-	onMount(async () => {
-		titleAutoGenerate = $settings?.title?.auto ?? true;
-		autoTags = $settings?.autoTags ?? true;
-		autoFollowUps = $settings?.autoFollowUps ?? true;
-
-		highContrastMode = $settings?.highContrastMode ?? false;
-
-		detectArtifacts = $settings?.detectArtifacts ?? true;
-		responseAutoCopy = $settings?.responseAutoCopy ?? false;
-
-		showUsername = $settings?.showUsername ?? false;
-		showUpdateToast = $settings?.showUpdateToast ?? true;
-		showChangelog = $settings?.showChangelog ?? true;
-
-		showEmojiInCall = $settings?.showEmojiInCall ?? false;
-		voiceInterruption = $settings?.voiceInterruption ?? false;
-
-		displayMultiModelResponsesInTabs = $settings?.displayMultiModelResponsesInTabs ?? false;
-		chatFadeStreamingText = $settings?.chatFadeStreamingText ?? true;
-
-		richTextInput = $settings?.richTextInput ?? true;
-		showFormattingToolbar = $settings?.showFormattingToolbar ?? false;
-		insertPromptAsRichText = $settings?.insertPromptAsRichText ?? false;
-		promptAutocomplete = $settings?.promptAutocomplete ?? false;
-
-		insertSuggestionPrompt = $settings?.insertSuggestionPrompt ?? false;
-		keepFollowUpPrompts = $settings?.keepFollowUpPrompts ?? false;
-		insertFollowUpPrompt = $settings?.insertFollowUpPrompt ?? false;
-
-		regenerateMenu = $settings?.regenerateMenu ?? true;
-
-		largeTextAsFile = $settings?.largeTextAsFile ?? false;
-		copyFormatted = $settings?.copyFormatted ?? false;
-
-		collapseCodeBlocks = $settings?.collapseCodeBlocks ?? false;
-		expandDetails = $settings?.expandDetails ?? false;
-
-		landingPageMode = $settings?.landingPageMode ?? '';
-		chatBubble = $settings?.chatBubble ?? true;
-		widescreenMode = $settings?.widescreenMode ?? false;
-		splitLargeChunks = $settings?.splitLargeChunks ?? false;
-		scrollOnBranchChange = $settings?.scrollOnBranchChange ?? true;
-
-		temporaryChatByDefault = $settings?.temporaryChatByDefault ?? false;
-		chatDirection = $settings?.chatDirection ?? 'auto';
-		userLocation = $settings?.userLocation ?? false;
-		showChatTitleInTab = $settings?.showChatTitleInTab ?? true;
-
-		notificationSound = $settings?.notificationSound ?? true;
-		notificationSoundAlways = $settings?.notificationSoundAlways ?? false;
-
-		iframeSandboxAllowSameOrigin = $settings?.iframeSandboxAllowSameOrigin ?? false;
-		iframeSandboxAllowForms = $settings?.iframeSandboxAllowForms ?? false;
-
-		stylizedPdfExport = $settings?.stylizedPdfExport ?? true;
-
-		hapticFeedback = $settings?.hapticFeedback ?? false;
-		ctrlEnterToSend = $settings?.ctrlEnterToSend ?? false;
-
-		showFloatingActionButtons = $settings?.showFloatingActionButtons ?? true;
-		floatingActionButtons = $settings?.floatingActionButtons ?? null;
-
-		imageCompression = $settings?.imageCompression ?? false;
-		imageCompressionSize = $settings?.imageCompressionSize ?? { width: '', height: '' };
-		imageCompressionInChannels = $settings?.imageCompressionInChannels ?? true;
-
-		defaultModelId = $settings?.models?.at(0) ?? '';
-		if ($config?.default_models) {
-			defaultModelId = $config.default_models.split(',')[0];
-		}
-
-		backgroundImageUrl = $settings?.backgroundImageUrl ?? null;
-		webSearch = $settings?.webSearch ?? null;
-
-		textScale = $settings?.textScale ?? null;
+	const SETTING_DEFAULTS = {
+	    title: { auto: true },
+	    autoTags: true,
+	    autoFollowUps: true,
+	    highContrastMode: false,
+	    detectArtifacts: true,
+	    responseAutoCopy: false,
+	    showUsername: false,
+	    showUpdateToast: true,
+	    showChangelog: true,
+	    showEmojiInCall: false,
+	    voiceInterruption: false,
+	    displayMultiModelResponsesInTabs: false,
+	    chatFadeStreamingText: true,
+	    richTextInput: true,
+	    showFormattingToolbar: false,
+	    insertPromptAsRichText: false,
+	    promptAutocomplete: false,
+	    insertSuggestionPrompt: false,
+	    keepFollowUpPrompts: false,
+	    insertFollowUpPrompt: false,
+	    regenerateMenu: true,
+	    largeTextAsFile: false,
+	    copyFormatted: false,
+	    collapseCodeBlocks: false,
+	    expandDetails: false,
+	    landingPageMode: '',
+	    chatBubble: true,
+	    widescreenMode: false,
+	    splitLargeChunks: false,
+	    scrollOnBranchChange: true,
+	    temporaryChatByDefault: false,
+	    chatDirection: 'auto',
+	    userLocation: false,
+	    showChatTitleInTab: true,
+	    notificationSound: true,
+	    notificationSoundAlways: false,
+	    iframeSandboxAllowSameOrigin: false,
+	    iframeSandboxAllowForms: false,
+	    stylizedPdfExport: true,
+	    hapticFeedback: false,
+	    ctrlEnterToSend: false,
+	    showFloatingActionButtons: true,
+	    floatingActionButtons: null,
+	    imageCompression: false,
+	    imageCompressionSize: { width: '', height: '' },
+	    imageCompressionInChannels: true,
+	    backgroundImageUrl: null,
+	    webSearch: null,
+	    textScale: null
+	};
+	
+	function loadSettingsFromSource(source: any) {
+	    titleAutoGenerate = source?.title?.auto ?? SETTING_DEFAULTS.title.auto;
+	    autoTags = source?.autoTags ?? SETTING_DEFAULTS.autoTags;
+	    autoFollowUps = source?.autoFollowUps ?? SETTING_DEFAULTS.autoFollowUps;
+	    highContrastMode = source?.highContrastMode ?? SETTING_DEFAULTS.highContrastMode;
+	    detectArtifacts = source?.detectArtifacts ?? SETTING_DEFAULTS.detectArtifacts;
+	    responseAutoCopy = source?.responseAutoCopy ?? SETTING_DEFAULTS.responseAutoCopy;
+	    showUsername = source?.showUsername ?? SETTING_DEFAULTS.showUsername;
+	    showUpdateToast = source?.showUpdateToast ?? SETTING_DEFAULTS.showUpdateToast;
+	    showChangelog = source?.showChangelog ?? SETTING_DEFAULTS.showChangelog;
+	    showEmojiInCall = source?.showEmojiInCall ?? SETTING_DEFAULTS.showEmojiInCall;
+	    voiceInterruption = source?.voiceInterruption ?? SETTING_DEFAULTS.voiceInterruption;
+	    displayMultiModelResponsesInTabs = source?.displayMultiModelResponsesInTabs ?? SETTING_DEFAULTS.displayMultiModelResponsesInTabs;
+	    chatFadeStreamingText = source?.chatFadeStreamingText ?? SETTING_DEFAULTS.chatFadeStreamingText;
+	    richTextInput = source?.richTextInput ?? SETTING_DEFAULTS.richTextInput;
+	    showFormattingToolbar = source?.showFormattingToolbar ?? SETTING_DEFAULTS.showFormattingToolbar;
+	    insertPromptAsRichText = source?.insertPromptAsRichText ?? SETTING_DEFAULTS.insertPromptAsRichText;
+	    promptAutocomplete = source?.promptAutocomplete ?? SETTING_DEFAULTS.promptAutocomplete;
+	    insertSuggestionPrompt = source?.insertSuggestionPrompt ?? SETTING_DEFAULTS.insertSuggestionPrompt;
+	    keepFollowUpPrompts = source?.keepFollowUpPrompts ?? SETTING_DEFAULTS.keepFollowUpPrompts;
+	    insertFollowUpPrompt = source?.insertFollowUpPrompt ?? SETTING_DEFAULTS.insertFollowUpPrompt;
+	    regenerateMenu = source?.regenerateMenu ?? SETTING_DEFAULTS.regenerateMenu;
+	    largeTextAsFile = source?.largeTextAsFile ?? SETTING_DEFAULTS.largeTextAsFile;
+	    copyFormatted = source?.copyFormatted ?? SETTING_DEFAULTS.copyFormatted;
+	    collapseCodeBlocks = source?.collapseCodeBlocks ?? SETTING_DEFAULTS.collapseCodeBlocks;
+	    expandDetails = source?.expandDetails ?? SETTING_DEFAULTS.expandDetails;
+	    landingPageMode = source?.landingPageMode ?? SETTING_DEFAULTS.landingPageMode;
+	    chatBubble = source?.chatBubble ?? SETTING_DEFAULTS.chatBubble;
+	    widescreenMode = source?.widescreenMode ?? SETTING_DEFAULTS.widescreenMode;
+	    splitLargeChunks = source?.splitLargeChunks ?? SETTING_DEFAULTS.splitLargeChunks;
+	    scrollOnBranchChange = source?.scrollOnBranchChange ?? SETTING_DEFAULTS.scrollOnBranchChange;
+	    temporaryChatByDefault = source?.temporaryChatByDefault ?? SETTING_DEFAULTS.temporaryChatByDefault;
+	    chatDirection = source?.chatDirection ?? SETTING_DEFAULTS.chatDirection;
+	    userLocation = source?.userLocation ?? SETTING_DEFAULTS.userLocation;
+	    showChatTitleInTab = source?.showChatTitleInTab ?? SETTING_DEFAULTS.showChatTitleInTab;
+	    notificationSound = source?.notificationSound ?? SETTING_DEFAULTS.notificationSound;
+	    notificationSoundAlways = source?.notificationSoundAlways ?? SETTING_DEFAULTS.notificationSoundAlways;
+	    iframeSandboxAllowSameOrigin = source?.iframeSandboxAllowSameOrigin ?? SETTING_DEFAULTS.iframeSandboxAllowSameOrigin;
+	    iframeSandboxAllowForms = source?.iframeSandboxAllowForms ?? SETTING_DEFAULTS.iframeSandboxAllowForms;
+	    stylizedPdfExport = source?.stylizedPdfExport ?? SETTING_DEFAULTS.stylizedPdfExport;
+	    hapticFeedback = source?.hapticFeedback ?? SETTING_DEFAULTS.hapticFeedback;
+	    ctrlEnterToSend = source?.ctrlEnterToSend ?? SETTING_DEFAULTS.ctrlEnterToSend;
+	    showFloatingActionButtons = source?.showFloatingActionButtons ?? SETTING_DEFAULTS.showFloatingActionButtons;
+	    floatingActionButtons = source?.floatingActionButtons ?? SETTING_DEFAULTS.floatingActionButtons;
+	    imageCompression = source?.imageCompression ?? SETTING_DEFAULTS.imageCompression;
+	    imageCompressionSize = source?.imageCompressionSize ?? SETTING_DEFAULTS.imageCompressionSize;
+	    imageCompressionInChannels = source?.imageCompressionInChannels ?? SETTING_DEFAULTS.imageCompressionInChannels;
+	    backgroundImageUrl = source?.backgroundImageUrl ?? SETTING_DEFAULTS.backgroundImageUrl;
+	    webSearch = source?.webSearch ?? SETTING_DEFAULTS.webSearch;
+	    textScale = source?.textScale ?? SETTING_DEFAULTS.textScale;
+	
+	    defaultModelId = source?.models?.at(0) ?? '';
+	    if ($config?.default_models) {
+	        defaultModelId = $config.default_models.split(',')[0];
+	    }
+	}
+	
+	let settingsLoaded = false;
+	
+	// For admin mode: reload when initialSettings changes
+	$: if (initialSettings !== null) {
+	    loadSettingsFromSource(initialSettings);
+	}
+	
+	// For user mode: apply text scale as side effect only after initial load
+	$: if (initialSettings === null && settingsLoaded && $settings?.textScale !== undefined) {
+	    const scale = $settings.textScale ?? 1;
+	    setTextScale(scale);
+	}
+	
+	onMount(() => {
+	    // Initial load from appropriate source
+	    loadSettingsFromSource(initialSettings ?? $settings);
+	    settingsLoaded = true;
 	});
 </script>
 
@@ -330,86 +386,6 @@
 			<h1 class=" mb-2 text-sm font-medium">{$i18n.t('UI')}</h1>
 
 			<div>
-				<div class="py-0.5 flex w-full justify-between">
-					<label id="ui-scale-label" class=" self-center text-xs" for="ui-scale-slider">
-						{$i18n.t('UI Scale')}
-					</label>
-
-					<div class="flex items-center gap-2 p-1">
-						<button
-							class="text-xs"
-							aria-live="polite"
-							type="button"
-							on:click={() => {
-								if (textScale === null) {
-									textScale = 1;
-								} else {
-									textScale = null;
-									setTextScaleHandler(1);
-								}
-							}}
-						>
-							{#if textScale === null}
-								<span>{$i18n.t('Default')}</span>
-							{:else}
-								<span>{textScale}x</span>
-							{/if}
-						</button>
-					</div>
-				</div>
-
-				{#if textScale !== null}
-					<div class=" flex items-center gap-2 px-1 pb-1">
-						<button
-							type="button"
-							class="rounded-lg p-1 transition outline-gray-200 hover:bg-gray-100 dark:outline-gray-700 dark:hover:bg-gray-800"
-							on:click={() => {
-								textScale = Math.max(1, parseFloat((textScale - 0.1).toFixed(2)));
-								setTextScaleHandler(textScale);
-							}}
-							aria-labelledby="ui-scale-label"
-							aria-label={$i18n.t('Decrease UI Scale')}
-						>
-							<Minus className="h-3.5 w-3.5" />
-						</button>
-
-						<div class="flex-1 flex items-center">
-							<input
-								id="ui-scale-slider"
-								class="w-full"
-								type="range"
-								min="1"
-								max="1.5"
-								step={0.01}
-								bind:value={textScale}
-								on:change={() => {
-									setTextScaleHandler(textScale);
-								}}
-								aria-labelledby="ui-scale-label"
-								aria-valuemin="1"
-								aria-valuemax="1.5"
-								aria-valuenow={textScale}
-								aria-valuetext={`${textScale}x`}
-							/>
-						</div>
-
-						<button
-							type="button"
-							class="rounded-lg p-1 transition outline-gray-200 hover:bg-gray-100 dark:outline-gray-700 dark:hover:bg-gray-800"
-							on:click={() => {
-								textScale = Math.min(1.5, parseFloat((textScale + 0.1).toFixed(2)));
-								setTextScaleHandler(textScale);
-							}}
-							aria-labelledby="ui-scale-label"
-							aria-label={$i18n.t('Increase UI Scale')}
-						>
-							<Plus className="h-3.5 w-3.5" />
-						</button>
-					</div>
-				{/if}
-			</div>
-
-			<div>
 				<div class=" py-0.5 flex w-full justify-between">
 					<div id="high-contrast-mode-label" class=" self-center text-xs">
 						{$i18n.t('High Contrast Mode')} ({$i18n.t('Beta')})
@@ -424,6 +400,65 @@
 								saveSettings({ highContrastMode });
 							}}
 						/>
+					</div>
+				</div>
+			</div>
+
+			<div>
+				<div class=" py-0.5 flex w-full justify-between">
+					<div class=" self-center text-xs font-medium">
+						{$i18n.t('Text Scale')}
+					</div>
+				</div>
+
+				<div class="flex justify-between items-center text-xs">
+					<div class="flex items-center justify-between w-full gap-3">
+						<button
+							class="self-center p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+							on:click={() => {
+								const current = textScale ?? 1;
+								setTextScaleHandler(Math.max(0.5, parseFloat((current - 0.1).toFixed(2))));
+							}}
+							type="button"
+							aria-label={$i18n.t('Decrease text scale')}
+						>
+							<Minus className="size-3" />
+						</button>
+
+						<input
+							class="w-full h-1 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer"
+							type="range"
+							min="0.5"
+							max="1.5"
+							step="0.1"
+							value={textScale || 1}
+							on:input={(e) => {
+								setTextScaleHandler(parseFloat(e.target.value));
+							}}
+							aria-label={$i18n.t('Text scale slider')}
+						/>
+
+						<button
+							class="self-center p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+				              on:click={() => {
+								const current = textScale ?? 1;
+								setTextScaleHandler(Math.min(1.5, parseFloat((current + 0.1).toFixed(2))));
+							}}
+							type="button"
+							aria-label={$i18n.t('Increase text scale')}
+						>
+							<Plus className="size-3" />
+						</button>
+
+						<button
+							class="p-1 px-3 text-xs flex rounded-sm transition"
+								on:click={() => {
+									setTextScaleHandler(1);
+								}}
+							type="button"
+						>
+							<span class="ml-2 self-center"> {$i18n.t('Default')} </span>
+						</button>
 					</div>
 				</div>
 			</div>
@@ -597,9 +632,9 @@
 						type="button"
 					>
 						<span class="ml-2 self-center" id="chat-direction-mode">
-							{chatDirection === 'LTR'
+							{chatDirection === 'ltr'
 								? $i18n.t('LTR')
-								: chatDirection === 'RTL'
+								: chatDirection === 'rtl'
 									? $i18n.t('RTL')
 									: $i18n.t('Auto')}
 						</span>
